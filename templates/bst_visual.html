@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>BST Full Visual + Step-by-Step Animation</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        /* Giữ nguyên toàn bộ CSS từ code gốc */
+        body { font-family: 'Segoe UI', sans-serif; background: #f0f2f5; margin: 0; padding: 0; overflow: hidden; }
+        .container { display: flex; height: 100vh; }
+        .sidebar { width: 340px; background: white; padding: 20px; box-shadow: 2px 0 10px rgba(0,0,0,0.1); overflow-y: auto; display: flex; flex-direction: column; gap: 15px; }
+        h2 { margin: 0 0 10px 0; color: #2c3e50; text-align: center; }
+        h3 { margin: 15px 0 5px 0; font-size: 1rem; color: #34495e; border-bottom: 2px solid #ecf0f1; padding-bottom: 5px; }
+        input, select { width: 100%; padding: 8px 12px; border: 1px solid #bdc3c7; border-radius: 4px; box-sizing: border-box; }
+        button { padding: 10px; border: none; border-radius: 4px; color: white; font-weight: bold; cursor: pointer; }
+        .btn-green { background: #27ae60; } .btn-green:hover { background: #219150; }
+        .btn-blue { background: #2980b9; } .btn-blue:hover { background: #21618c; }
+        .btn-red { background: #e74c3c; } .btn-red:hover { background: #c0392b; }
+        .btn-toggle { background: #f39c12; } .btn-toggle:hover { background: #e67e22; }
+        .btn-group { display: flex; gap: 5px; margin-top: 5px; }
+        .log-box { background: #2c3e50; color: #ecf0f1; padding: 12px; border-radius: 6px; font-family: Consolas; font-size: 12px; height: 120px; overflow-y: auto; white-space: pre-wrap; margin-top: auto; }
+        .control-panel { display: flex; gap: 5px; padding: 10px; background: #dfe6e9; border-radius: 4px; align-items: center; }
+        .control-panel button { width: auto; padding: 8px 15px; }
+        #step-info { flex-grow: 1; text-align: center; font-weight: bold; color: #2c3e50; }
+        .viz-area { flex: 1; position: relative; background-image: radial-gradient(#dfe6e9 1px, transparent 1px); background-size: 20px 20px; display: flex; flex-direction: column; }
+        #tree-viz { flex: 1; }
+
+        .node circle { fill: #fff; stroke: #34495e; stroke-width: 2px; r: 50; transition: all 0.5s ease; }
+        .node text { font: 12px sans-serif; text-anchor: middle; pointer-events: none; }
+        .node .id-text { font-weight: bold; font-size: 14px; fill: #2c3e50; }
+        .node .key-text { font-size: 10px; fill: #7f8c8d; }
+        .link { fill: none; stroke: #bdc3c7; stroke-width: 1.5px; transition: all 0.5s; }
+        .highlight circle { fill: #f1c40f !important; stroke: #e67e22 !important; stroke-width: 5px !important; r: 60 !important; }
+        .current-node circle { fill: #e74c3c !important; stroke: #c0392b !important; stroke-width: 5px !important; r: 65 !important; }
+        .highlight-link { stroke: #e67e22 !important; stroke-width: 3px !important; }
+    </style>
+</head>
+<body>
+    <!-- Giữ nguyên toàn bộ HTML + JS từ code gốc -->
+    <div class="container">
+        <div class="sidebar">
+            <h2>Quản Lý Khách Hàng (BST Animation)</h2>
+            <button class="btn-toggle" onclick="window.location.href='/list'">Chuyển sang Bảng</button>
+
+            <h3>Thêm/Sửa</h3>
+            <select id="prefix">
+                <option value="CRM">CRM</option><option value="HRM">HRM</option><option value="DEV">DEV</option>
+                <option value="ACC">ACC</option><option value="MKT">MKT</option>
+            </select>
+            <input id="ten_kh" placeholder="Tên khách hàng">
+            <input id="sdt" placeholder="Số điện thoại">
+            <button class="btn-green" onclick="handleAction('add')">TẠO & THÊM MỚI</button>
+
+            <h3>Tác Vụ</h3>
+            <input id="ma_action" placeholder="Mã KH (VD: CRM-0001)">
+            <div class="btn-group">
+                <button class="btn-blue" onclick="handleAction('search')">Tìm</button>
+                <button class="btn-green" onclick="handleAction('update')">Sửa</button>
+                <button class="btn-red" onclick="handleAction('delete')">Xóa</button>
+            </div>
+
+            <div id="log" class="log-box">System Ready...</div>
+        </div>
+
+        <div class="viz-area">
+            <div class="control-panel">
+                <button id="prev-btn" onclick="animate(-1)" disabled>« Trước</button>
+                <span id="step-info">Sẵn sàng...</span>
+                <button id="play-btn" onclick="togglePlay()" disabled>▶ Tự động</button>
+                <button id="next-btn" onclick="animate(1)" disabled>Sau »</button>
+            </div>
+            <div id="tree-viz"></div>
+        </div>
+    </div>
+
+    <script>
+        // Giữ nguyên toàn bộ JavaScript từ code gốc
+        const svg = d3.select("#tree-viz").append("svg").attr("width", "100%").attr("height", "100%")
+            .call(d3.zoom().on("zoom", e => g.attr("transform", e.transform))).append("g")
+            .attr("transform", "translate(" + (innerWidth/2) + ",50)");
+        const g = svg.append("g");
+
+        let snapshots = [], currentStep = -1, timer = null;
+
+        function updateControls() {
+            const hasSteps = snapshots.length > 0;
+            document.getElementById('prev-btn').disabled = currentStep <= 0 || !hasSteps;
+            document.getElementById('next-btn').disabled = currentStep >= snapshots.length - 1 || !hasSteps;
+            document.getElementById('play-btn').disabled = !hasSteps;
+            document.getElementById('play-btn').textContent = timer ? "⏸ Dừng" : "▶ Tự động";
+        }
+
+        function togglePlay() {
+            if (timer) { clearInterval(timer); timer = null; }
+            else {
+                if (currentStep >= snapshots.length - 1) currentStep = -1;
+                timer = setInterval(() => { animate(1); if (currentStep >= snapshots.length - 1) togglePlay(); }, 1200);
+            }
+            updateControls();
+        }
+
+        function animate(delta) {
+            currentStep += delta;
+            if (currentStep < 0) currentStep = 0;
+            if (currentStep >= snapshots.length) currentStep = snapshots.length - 1;
+            const s = snapshots[currentStep];
+            drawTree(s.tree, s.path, s.highlight_key);
+            document.getElementById('step-info').innerHTML = `Bước ${currentStep + 1}/${snapshots.length}: <b>${s.action}</b>`;
+            updateControls();
+        }
+
+        async function handleAction(act) {
+            clearInterval(timer); timer = null; snapshots = []; currentStep = -1; updateControls();
+            const prefix = document.getElementById('prefix').value;
+            const ten = document.getElementById('ten_kh').value.trim();
+            const sdt = document.getElementById('sdt').value.trim();
+            const ma = document.getElementById('ma_action').value.trim().toUpperCase();
+            const log = msg => { document.getElementById('log').innerHTML += "\\n> " + msg; document.getElementById('log').scrollTop = 1e9; };
+
+            if (['search','update','delete'].includes(act) && !ma) return log("Nhập mã KH!");
+            if (act === 'add' && (!ten || !sdt)) return log("Nhập tên và SĐT!");
+
+            let url = '', opts = {};
+            if (act === 'add') { url = '/add'; opts = { method: 'POST', body: new URLSearchParams({prefix, ten_kh: ten, sdt}) }; }
+            else if (act === 'search') { url = `/search?ma_kh=${ma}`; }
+            else if (act === 'update') { url = '/update'; opts = { method: 'POST', body: new URLSearchParams({ma_kh: ma, ten_kh: ten || "No Name", sdt: sdt || "No Phone"}) }; }
+            else if (act === 'delete') { url = '/delete'; opts = { method: 'POST', body: new URLSearchParams({ma_kh: ma}) }; }
+
+            log(`Đang ${act === 'add' ? 'thêm' : act === 'search' ? 'tìm' : act === 'update' ? 'sửa' : 'xóa'}...`);
+            try {
+                const res = await fetch(url, opts);
+                const data = await res.json();
+                snapshots = data.snapshots || [];
+                if (snapshots.length > 0) { currentStep = -1; animate(1); }
+                else { fetch('/tree_data').then(r => r.json()).then(t => drawTree(t, [], null)); }
+
+                if (data.new_ma_kh) document.getElementById('ma_action').value = data.new_ma_kh;
+                if (act === 'search' && data.found) {
+                    document.getElementById('ten_kh').value = data.customer.ten_kh;
+                    document.getElementById('sdt').value = data.customer.sdt;
+                    log("Tìm thấy! Sửa rồi bấm Sửa Thông Tin");
+                }
+                log(act === 'add' ? `Thêm thành công: ${data.new_ma_kh}` : act === 'update' ? "Cập nhật OK" : act === 'delete' ? "Xóa OK" : data.found ? "Tìm thấy" : "Không tìm thấy");
+            } catch (e) { log("Lỗi server"); console.error(e); }
+        }
+
+        function drawTree(treeData, pathKeys = [], highlightKey = null) {
+            g.selectAll("*").remove();
+            if (!treeData) return;
+            const root = d3.hierarchy(treeData);
+            const layout = d3.tree().nodeSize([140, 180]);
+            layout.separation((a,b) => a.parent === b.parent ? 1.5 : 2);
+            layout(root);
+
+            g.selectAll(".link")
+                .data(root.links().filter(l => !l.target.data.hidden))
+                .enter().append("path")
+                .attr("class", d => pathKeys.includes(d.source.data.key) && pathKeys.includes(d.target.data.key) ? "link highlight-link" : "link")
+                .attr("d", d3.linkVertical().x(d => d.x).y(d => d.y));
+
+            const nodes = g.selectAll(".node")
+                .data(root.descendants().filter(d => !d.data.hidden))
+                .enter().append("g")
+                .attr("class", d => {
+                    let c = "node";
+                    if (d.data.key === highlightKey) c += " current-node";
+                    else if (pathKeys.includes(d.data.key)) c += " highlight";
+                    return c;
+                })
+                .attr("transform", d => `translate(${d.x},${d.y})`);
+
+            nodes.append("circle");
+            nodes.append("text").attr("dy", "-0.2em").attr("class", "id-text").text(d => d.data.name);
+            nodes.append("text").attr("dy", "1.4em").attr("class", "key-text").text(d => d.data.key);
+            nodes.append("title").text(d => `Tên: ${d.data.info.split('\\n')[0]}\\nSĐT: ${d.data.info.split('\\n')[1]}\\nHash: ${d.data.key}`);
+        }
+
+        fetch('/tree_data').then(r => r.json()).then(d => drawTree(d));
+    </script>
+</body>
+</html>
